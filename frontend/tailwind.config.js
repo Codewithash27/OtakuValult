@@ -49,6 +49,10 @@ export default {
         pink: jade,
         rose: vermilion,
         ink: { 900: '#0b1220', 950: '#060a12' },
+        // V2 design tokens (src/design/tokens.css). They follow light/dark and Clean/Creamy.
+        v2: Object.fromEntries(
+          ['bg', 'panel', 'line', 'primary', 'accent', 'gold', 'text', 'muted'].map((k) => [k, `rgb(var(--v2-${k}) / <alpha-value>)`])
+        ),
       },
       fontFamily: {
         sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
@@ -56,6 +60,7 @@ export default {
         jp: ['"Zen Kaku Gothic New"', 'system-ui', 'sans-serif'],
         serif: ['"Playfair Display"', 'Georgia', 'serif'],
       },
+      borderRadius: { v2: 'var(--v2-radius)' },
       keyframes: {
         fadeUp: {
           '0%': { opacity: '0', transform: 'translateY(16px) scale(.98)' },

@@ -949,6 +949,191 @@ def _chapter_marks(acts: list[str], line: str, *, series_is_swap: bool, series_i
     return list(dict.fromkeys(marks))
 
 
+# Consent problems: hidden from the character scene list (V2 default "hidden" until the owner decides).
+_CONSENT_TAGS = frozenset({"rape", "attempted rape", "unconscious rape", "blackmail", "hypnosis", "sleep", "drunk"})
+_CONSENT_TEXT = re.compile(
+    r"\brap(?:e|ey|ed|es|ing|ist)\b|non[- ]?con|without (?:her |his |their )?consent|against (?:her|his|their) will|"
+    r"drugged|unconscious|passed out|while (?:she|he) (?:is|was) asleep|blackmail|hypnoti",
+    re.IGNORECASE,
+)
+
+
+_PARTNER_WORDS = r"wife|husband|girlfriend|boyfriend|fianc[ée]e?|partner|ex-wife|ex-husband|lover|mistress"
+_OWNED_REL = re.compile(rf"^(.+?)['’]s\s+(?:cheating\s+|ex-)?({_PARTNER_WORDS})\b", re.IGNORECASE)
+
+
+_MC_TEXT = re.compile(r"\bMC\b|main character|protagonist", re.IGNORECASE)
+
+
+def _lead_name(people: dict[str, dict[str, str]]) -> str | None:
+    """The main character: a Main whose bio starts by saying so, else the V1 'MC'/'lead' label."""
+    for v in people.values():
+        if v["role"].lower() == "main" and _MC_TEXT.match(v.get("bio") or "") or re.match(r"(?:the )?main character", v.get("bio") or "", re.I):
+            return v["name"]
+    for v in people.values():
+        rel = v.get("relation") or ""
+        if rel in ("MC", "lead") or rel.startswith("MC, "):
+            return v["name"]
+    return None
+
+
+def _readable_relation(person: dict[str, str], lead: str | None) -> str:
+    """The main character is labelled so; a bare 'wife' of the MC -> "Park Si-hoo's wife"; else the label as is."""
+    rel = (person.get("relation") or "").strip()
+    bio = person.get("bio") or ""
+    if person["name"] == lead:
+        rest = re.sub(r"^(?:MC|lead)(?:,\s*)?", "", rel)
+        rest = "" if _MC_TEXT.search(rest) else rest
+        return f"Main character, {rest}"[:80] if rest else "Main character"
+    if lead and re.fullmatch(_PARTNER_WORDS, rel, re.IGNORECASE) and _MC_TEXT.search(bio):
+        return f"{lead}'s {rel.lower()}"
+    return rel[:80]
+
+
+def _cast_name(text: str, names: list[str]) -> str | None:
+    """Match 'Misook' or 'Si-hoo (MC)' to a full cast name ('Lee Misook', 'Park Si-hoo')."""
+    key = re.sub(r"\(.*?\)", "", text).strip().lower()
+    if not key:
+        return None
+    for name in names:
+        low = name.lower()
+        if key == low or key in low.split() or (len(key) > 3 and key in low):
+            return name
+    return None
+
+
+_OTHER_HALF = {"wife": "husband", "husband": "wife", "girlfriend": "boyfriend", "boyfriend": "girlfriend",
+               "ex-wife": "ex-husband", "ex-husband": "ex-wife"}
+
+
+def _cast_relations(people: dict[str, dict[str, str]]) -> tuple[dict[str, str], dict[str, str | None]]:
+    """Readable role per name, and whose partner each one is.
+
+    Fills gaps the catalogue leaves: a second 'lead' whose bio says "her husband" is the MC's wife,
+    short names become full names ("Seong-Hoon's wife" -> "Choi Seong-Hoon's wife"), and the other
+    half of a couple gets the matching label ("Lee Ji-Hyun's husband").
+    """
+    names = list(people)
+    lead = _lead_name(people)
+    relation = {n: _readable_relation(v, lead) for n, v in people.items()}
+    for n, v in people.items():
+        if n != lead and relation[n] in ("lead", "MC"):
+            bio = v.get("bio") or ""
+            if lead and re.search(r"\bher husband\b", bio, re.I):
+                relation[n] = f"{lead}'s wife"
+            elif lead and re.search(r"\bhis wife\b", bio, re.I):
+                relation[n] = f"{lead}'s husband"
+            else:
+                relation[n] = "Main cast"
+    owners: dict[str, str | None] = {}
+    for n in names:
+        m = _OWNED_REL.match(relation[n])
+        owner = _cast_name(m.group(1), names) if m else None
+        owners[n] = owner
+        if owner:
+            relation[n] = f"{owner}'s {relation[n][m.end(1) + 2:].strip()}"[:80]
+    for n in names:  # the other half of each couple
+        owner = owners.get(n)
+        if owner and not owners.get(owner):
+            owners[owner] = n
+            m = _OWNED_REL.match(relation[n])
+            other = _OTHER_HALF.get(m.group(2).lower(), "partner") if m else "partner"
+            if not relation[owner]:
+                relation[owner] = f"{n}'s {other}"
+    return relation, owners
+
+
+def _pair_link(a: str, b: str, owners: dict[str, str | None]) -> str | None:
+    """'couple' when one is the other's partner; 'affair' when either is someone else's partner."""
+    if owners.get(a) == b or owners.get(b) == a:
+        return "couple"
+    if owners.get(a) or owners.get(b):
+        return "affair"
+    return None
+
+
+_WARNING_LABEL = {"rape": "Non-consent", "attempted rape": "Non-consent", "unconscious rape": "Non-consent",
+                  "blackmail": "Blackmail", "hypnosis": "Hypnosis", "sleep": "Sleeping", "drunk": "Drunk"}
+
+
+def _consent_warning(raw_tags: set[str], note: str) -> str | None:
+    """Short label like 'Non-consent, Blackmail' for consent-problem scenes, else None."""
+    labels = sorted({_WARNING_LABEL[t] for t in raw_tags & _CONSENT_TAGS})
+    if not labels and note and _CONSENT_TEXT.search(note):
+        labels = ["Non-consent"]
+    return ", ".join(labels) or None
+
+
+def character_scenes(slug: str, character_id: str) -> dict[str, Any] | None:
+    """Scene records one character is in: chapter, acts, partners, note. None if series or character is unknown.
+
+    Same safety rules as series_acts (kept-out titles, minor wording in notes). Consent-problem
+    scenes stay in, marked with a short "warning" label so the page can cover them.
+    """
+    raw = _find_series_raw(slug)
+    if not raw:
+        return None
+    person = next(
+        (c for c in raw.get("characters") or [] if isinstance(c, dict) and str(c.get("id")) == str(character_id)),
+        None,
+    )
+    if person is None:
+        return None
+    people = _series_people(raw)
+    relation, owners = _cast_relations(people)
+    images = {str(c.get("id")): c.get("image") for c in raw.get("characters") or [] if isinstance(c, dict)}
+    name = str(person.get("name") or "")
+    out: dict[str, Any] = {
+        "id": str(person.get("id")),
+        "name": name,
+        "image": person.get("image"),
+        "relation": relation.get(name, ""),
+        "bio": str(person.get("description") or "")[:300] or None,
+        "scenes": [],
+    }
+    if _kept_out(raw):
+        out["blocked"] = True
+        return out
+    scenes: list[dict[str, Any]] = []
+    for chapter in raw.get("chapters") or []:
+        if not isinstance(chapter, dict) or chapter.get("chapterStart") is None:
+            continue
+        cast = [c for c in chapter.get("characters") or [] if isinstance(c, dict) and c.get("name")]
+        if not any(str(c.get("id")) == out["id"] for c in cast):
+            continue
+        acts = _chapter_act_names(chapter)
+        note = " ".join(str(chapter.get("description") or "").split())
+        if note and _MINOR_BEAT.search(note):
+            continue
+        raw_tags = {str((t.get("name") if isinstance(t, dict) else t) or "").strip().lower() for t in chapter.get("tags") or []}
+        warning = _consent_warning(raw_tags, note)
+        start = float(chapter["chapterStart"])
+        end = chapter.get("chapterEnd")
+        end = float(end) if isinstance(end, (int, float)) and float(end) != start else None
+        scenes.append(
+            {
+                "start": start,
+                "end": end,
+                "acts": acts,
+                "with": [
+                    {
+                        "id": str(c.get("id")),
+                        "name": str(c["name"]),
+                        "image": images.get(str(c.get("id"))) or c.get("image"),
+                        "relation": relation.get(str(c["name"]), ""),
+                        "link": _pair_link(name, str(c["name"]), owners),
+                    }
+                    for c in {str(c.get("id")): c for c in cast if str(c.get("id")) != out["id"]}.values()
+                ],
+                "note": note[:420] or None,
+                "warning": warning,
+            }
+        )
+    scenes.sort(key=lambda s: (s["start"], s["end"] or s["start"]))
+    out["scenes"] = scenes
+    return out
+
+
 def series_acts(slug: str) -> dict[str, Any] | None:
     """Chapter beats labeled with the sex acts tagged on that stretch. Youth-tagged series are empty."""
     raw = _find_series_raw(slug)
@@ -968,7 +1153,8 @@ def series_acts(slug: str) -> dict[str, Any] | None:
             continue
         acts = _chapter_act_names(chapter)
         present = _chapter_people(chapter, people)
-        if not acts and len(present) < 2:
+        note = " ".join(str(chapter.get("description") or "").split())
+        if not acts and not present and not note:  # nothing to show
             continue
         start = chapter.get("chapterStart")
         end = chapter.get("chapterEnd")
@@ -977,9 +1163,9 @@ def series_acts(slug: str) -> dict[str, Any] | None:
         start_n = int(start)
         end_n = int(end) if isinstance(end, int) and end != start_n else None
         label = f"Ch {start_n}–{end_n}" if end_n else f"Ch {start_n}"
-        note = " ".join(str(chapter.get("description") or "").split())
         if note and _MINOR_BEAT.search(note):
             continue
+        raw_tags = {str((t.get("name") if isinstance(t, dict) else t) or "").strip().lower() for t in chapter.get("tags") or []}
         who, cast_marks, pair_names = _pairing(present, people, series_is_swap=series_is_swap, series_is_ntr=series_is_ntr)
         tag_marks = _chapter_marks(acts, note, series_is_swap=series_is_swap, series_is_ntr=series_is_ntr)
         # The relation line is what the card shows. The raw note stays only when no role is known.
@@ -996,6 +1182,7 @@ def series_acts(slug: str) -> dict[str, Any] | None:
                 "cast": [person["name"] for person in present],
                 "pairs": [" with ".join(pair) for pair in pair_names],
                 "line": line[:420],
+                "warning": _consent_warning(raw_tags, note),
             }
         )
     beats.sort(key=lambda beat: (beat["start"], beat["end"] or beat["start"]))
@@ -1221,6 +1408,16 @@ def same_kink_series(slug: str, *, limit: int = 10, exclude: set[str] | None = N
             }
         )
     return cards
+
+
+def raw_series(slug: str) -> dict[str, Any] | None:
+    """Full export record (chapters, characters...) for a series that passed the adult-only filter."""
+    return _find_series_raw(slug)
+
+
+def all_raw_series() -> list[dict[str, Any]]:
+    """Every export record that passed the adult-only filter (used by the catalogue import)."""
+    return list((_catalogue() or {}).get("pornhwa") or [])
 
 
 def get_series(slug: str) -> dict[str, Any] | None:

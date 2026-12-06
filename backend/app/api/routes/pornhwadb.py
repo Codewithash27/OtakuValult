@@ -1,8 +1,10 @@
+from collections import Counter
 import re
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from app.core.auth import require_user
 from app.services import pornhwadb as phdb
 from app.services.image_proxy import register_search_image_urls
 
@@ -194,3 +196,58 @@ async def pornhwadb_series_images(slug: str) -> dict:
     out = phdb.series_images(slug)
     register_search_image_urls([i["url"] for i in out.get("items") or [] if i.get("url")])
     return out
+
+
+def _role(value: object) -> str:
+    low = str(value or "").lower()
+    return low if low in ("main", "supporting") else "unknown"
+
+
+@router.get("/pornhwadb/series/{slug}/characters", dependencies=[Depends(require_user)])
+async def pornhwadb_series_characters(slug: str) -> dict:
+    """Cast of a catalogue series with role, main partners and the number of visible scenes."""
+    if not phdb.is_configured():
+        raise HTTPException(status_code=503, detail="PornhwaDB export not configured")
+    raw = phdb.raw_series(slug)
+    if not raw:
+        raise HTTPException(status_code=404, detail="Series not found in export")
+    items = []
+    for c in raw.get("characters") or []:
+        name = str((c.get("name") if isinstance(c, dict) else "") or "").strip()
+        if not name:
+            continue
+        ref = str(c.get("id"))
+        # Same filter as the scene list, so the count on the card matches the panel.
+        row = phdb.character_scenes(slug, ref) or {}
+        scenes = row.get("scenes") or []
+        partners = Counter(w["name"] for s in scenes for w in s["with"])
+        items.append(
+            {
+                "id": ref,
+                "name": name,
+                "role": _role(c.get("role")),
+                "altNames": [str(n) for n in c.get("alternativeNames") or []],
+                "image": c.get("image"),
+                "description": c.get("description") or None,
+                "sceneCount": len(scenes),
+                "firstChapter": scenes[0]["start"] if scenes else None,
+                "relation": row.get("relation") or "",
+                "topPartners": [{"name": n, "count": k} for n, k in partners.most_common(3)],
+            }
+        )
+    items.sort(key=lambda c: (c["role"] != "main", -c["sceneCount"], c["name"].lower()))
+    register_search_image_urls([c["image"] for c in items if c["image"]])
+    return {"items": items}
+
+
+@router.get("/pornhwadb/series/{slug}/characters/{character_id}/scenes", dependencies=[Depends(require_user)])
+async def pornhwadb_character_scenes(slug: str, character_id: str) -> dict:
+    """Chapters where one character has a scene record, with acts, partners and roles."""
+    if not phdb.is_configured():
+        raise HTTPException(status_code=503, detail="PornhwaDB export not configured")
+    row = phdb.character_scenes(slug, character_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Character not found in this series")
+    images = [row.get("image")] + [w.get("image") for s in row.get("scenes") or [] for w in s["with"]]
+    register_search_image_urls([u for u in images if u])
+    return row

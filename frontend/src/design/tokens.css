@@ -1,0 +1,77 @@
+/* V2 design tokens (docs/v2/V2_ARCHITECTURE.md section 5).
+   RGB triplets so Tailwind can add opacity: bg-v2-panel/80.
+   primary = fills with white text; accent = text/icons on the page background. */
+
+:root {
+  /* Clean, light */
+  --v2-bg: 247 243 234;
+  --v2-panel: 255 255 255;
+  --v2-line: 28 20 22;
+  --v2-primary: 183 70 6;
+  --v2-accent: 183 70 6;
+  --v2-gold: 133 98 38;
+  --v2-text: 28 20 22;
+  --v2-muted: 92 85 82;
+  --v2-radius: 14px;
+}
+
+html.dark {
+  /* Clean, dark */
+  --v2-bg: 6 10 18;
+  --v2-panel: 13 22 36;
+  --v2-line: 245 238 232;
+  --v2-primary: 183 70 6;
+  --v2-accent: 255 162 31;
+  --v2-gold: 198 163 106;
+  --v2-text: 245 238 232;
+  --v2-muted: 163 154 150;
+}
+
+html[data-mode='creamy'] {
+  /* Creamy (wine red + gold), light */
+  --v2-bg: 250 244 240;
+  --v2-panel: 255 255 255;
+  --v2-primary: 165 42 69;
+  --v2-accent: 165 42 69;
+  --v2-gold: 133 98 38;
+}
+
+html.dark[data-mode='creamy'] {
+  /* Creamy, dark: #0B0708 / #190D10 / #A52A45 / #C6A36A / #F5EEE8 / #A39A96 */
+  --v2-bg: 11 7 8;
+  --v2-panel: 25 13 16;
+  --v2-primary: 165 42 69;
+  --v2-accent: 232 137 158;
+  --v2-gold: 198 163 106;
+  --v2-text: 245 238 232;
+  --v2-muted: 163 154 150;
+}
+
+/* Motion: page fade and card lift. Off for people who ask for less motion. */
+.v2-page {
+  animation: v2-fade 0.35s ease-out both;
+}
+@keyframes v2-fade {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.v2-lift {
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.v2-lift:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 28px -12px rgb(0 0 0 / 0.5);
+}
+.v2-scroll-row {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--v2-line) / 0.25) transparent;
+  scroll-snap-type: x proximity;
+}
+.v2-scroll-row > * {
+  scroll-snap-align: start;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-page { animation: none; }
+  .v2-lift, .v2-lift:hover { transition: none; transform: none; }
+}

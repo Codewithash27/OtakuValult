@@ -20,6 +20,7 @@ import { IntroSplash } from './components/IntroSplash'
 import { AuthShell } from './components/AuthLayout'
 import { initPrefsSync } from './lib/prefsSync'
 import './index.css'
+import './design/tokens.css'
 
 const queryClient = new QueryClient()
 

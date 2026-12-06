@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useContentMode, useItemMeta } from '../hooks/useAdultFilter'
 import { useGalleryBlur } from '../hooks/usePanelAccess'
 import { isBackendConfigured } from '../lib/api'
-import { ManhwaSeriesDetail } from '../components/ManhwaSeriesDetail'
+import { SeriesWithTabs } from '../features/series/SeriesTabs'
 import { ChipScroller } from '../components/ChipScroller'
 import {
   chartCoverUrl,
@@ -688,7 +688,7 @@ export default function CommunityLists() {
 
   if (slug) {
     return (
-      <ManhwaSeriesDetail key={slug} slug={decodeURIComponent(slug)} backHref={`/community-lists${listQuery}`} />
+      <SeriesWithTabs key={slug} slug={decodeURIComponent(slug)} backHref={`/community-lists${listQuery}`} />
     )
   }
 

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { anilist } from '../lib/importers'
 import { cleanMediaDescription } from '../lib/mediaDescription'
@@ -9,7 +9,10 @@ import { STATUS_LABELS, anilistId, type MediaItem, type MediaType } from '../typ
 import { useToast } from './Toast'
 import { WatchLinks } from './WatchLinks'
 import { CoverCard, InfoRow, Section, Stat, scoreTone } from './TitleDetailParts'
-import { VaultManhwaHeat } from './CreamySeriesHeat'
+import { VaultManhwaHeat, useCatalogueMatch } from './CreamySeriesHeat'
+import { CharactersTab, SimilarTab } from '../features/series/SeriesTabs'
+import { TabPanel, Tabs } from '../design/Tabs'
+import { CardGridSkeleton, EmptyState } from '../design/States'
 
 type Kind = 'anime' | 'manga'
 
@@ -47,7 +50,15 @@ interface AniListMedia extends MediaNode {
   studios: { nodes: { name: string }[] }
   relations: { edges: { relationType: string; node: MediaNode }[] }
   recommendations: { nodes: { mediaRecommendation: MediaNode | null }[] }
+  characters: { edges: { role: string; node: { id: number; name: { full: string }; image: { large: string | null } } }[] }
 }
+
+type TabId = 'overview' | 'characters' | 'similar'
+const TABS: { id: TabId; label: string }[] = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'characters', label: 'Characters' },
+  { id: 'similar', label: 'Similar' },
+]
 
 const NODE = 'id type format title { english romaji } coverImage { extraLarge large }'
 const QUERY = `query ($id: Int) { Media(id: $id) {
@@ -59,6 +70,7 @@ const QUERY = `query ($id: Int) { Media(id: $id) {
   studios(isMain: true) { nodes { name } }
   relations { edges { relationType node { ${NODE} } } }
   recommendations(sort: RATING_DESC, perPage: 8) { nodes { mediaRecommendation { ${NODE} } } }
+  characters(sort: [ROLE, RELEVANCE, ID], perPage: 24) { edges { role node { id name { full } image { large } } } }
 } }`
 
 const RELATION_TYPES = ['PREQUEL', 'SEQUEL', 'PARENT', 'SIDE_STORY', 'SPIN_OFF', 'ADAPTATION', 'SOURCE', 'ALTERNATIVE']
@@ -80,6 +92,9 @@ export function AniListTitleDetail({ kind, id }: { kind: Kind; id: number }) {
   const addItem = useAddItem()
   const [addedId, setAddedId] = useState<string | null>(null)
   const [synopsisOpen, setSynopsisOpen] = useState(false)
+  const [params, setParams] = useSearchParams()
+  const tab = (TABS.find((t) => t.id === params.get('tab'))?.id ?? 'overview') as TabId
+  const setTab = (next: TabId) => setParams(next === 'overview' ? {} : { tab: next }, { replace: true })
 
   const media = useQuery({
     queryKey: ['anilist-media', id],
@@ -89,6 +104,11 @@ export function AniListTitleDetail({ kind, id }: { kind: Kind; id: number }) {
 
   const m = media.data
   const title = m ? m.title.english || m.title.romaji || 'Untitled' : ''
+  const otherTitles = m
+    ? [m.title.english, m.title.romaji, m.title.native, ...m.synonyms].filter((n): n is string => !!n && n !== title)
+    : []
+  const isManhwa = !!m && m.type === 'MANGA' && m.countryOfOrigin === 'KR'
+  const catalogue = useCatalogueMatch(isManhwa ? title : '', null, isManhwa ? otherTitles : [])
 
   const shelfItem = useMemo(() => {
     if (!m) return null
@@ -308,16 +328,46 @@ export function AniListTitleDetail({ kind, id }: { kind: Kind; id: number }) {
         </div>
       </header>
 
-      {/* Body */}
+      <Tabs label="Title sections" items={TABS} value={tab} onChange={setTab} />
+      <TabPanel id={tab}>
+      {tab === 'characters' && (
+        catalogue.slug ? (
+          <CharactersTab slug={catalogue.slug} />
+        ) : catalogue.isLoading ? (
+          <CardGridSkeleton count={6} />
+        ) : (
+          <AniListCast media={m} />
+        )
+      )}
+      {tab === 'similar' && (
+        <div className="space-y-8">
+          {catalogue.slug && <SimilarTab slug={catalogue.slug} />}
+          {relations.length > 0 && (
+            <Section title="Related">
+              <div className="flex gap-3 overflow-x-auto pb-1 snap-x">
+                {relations.map((e) => (
+                  <MiniCard key={`${e.relationType}-${e.node.id}`} node={e.node} badge={nice(e.relationType)} />
+                ))}
+              </div>
+            </Section>
+          )}
+          {recs.length > 0 && (
+            <Section title="If you like this">
+              <div className="flex gap-3 overflow-x-auto pb-1 snap-x">
+                {recs.map((n) => (
+                  <MiniCard key={n.id} node={n} />
+                ))}
+              </div>
+            </Section>
+          )}
+          {!catalogue.slug && !relations.length && !recs.length && <EmptyState title="No similar titles found" />}
+        </div>
+      )}
+      {tab === 'overview' && (
       <div className="grid lg:grid-cols-[minmax(0,1fr)_300px] gap-6 items-start">
         <div className="space-y-6 min-w-0">
           {mediaType === 'manhwa' && (
-            <VaultManhwaHeat
-              title={title}
-              extraTitles={[m.title.english, m.title.romaji, m.title.native, ...m.synonyms].filter(
-                (name): name is string => !!name && name !== title,
-              )}
-            />
+            <VaultManhwaHeat title={title} slug={catalogue.slug} extraTitles={otherTitles} showFaces={false} />
           )}
           {synopsis && (
             <Section title="Synopsis">
@@ -341,26 +391,6 @@ export function AniListTitleDetail({ kind, id }: { kind: Kind; id: number }) {
           )}
 
           {linkItem && <WatchLinks item={linkItem} />}
-
-          {relations.length > 0 && (
-            <Section title="Related">
-              <div className="flex gap-3 overflow-x-auto pb-1 snap-x">
-                {relations.map((e) => (
-                  <MiniCard key={`${e.relationType}-${e.node.id}`} node={e.node} badge={nice(e.relationType)} />
-                ))}
-              </div>
-            </Section>
-          )}
-
-          {recs.length > 0 && (
-            <Section title="If you like this">
-              <div className="flex gap-3 overflow-x-auto pb-1 snap-x">
-                {recs.map((n) => (
-                  <MiniCard key={n.id} node={n} />
-                ))}
-              </div>
-            </Section>
-          )}
         </div>
 
         <aside className="space-y-6 lg:sticky lg:top-4">
@@ -396,6 +426,31 @@ export function AniListTitleDetail({ kind, id }: { kind: Kind; id: number }) {
           )}
         </aside>
       </div>
+      )}
+      </TabPanel>
     </div>
+  )
+}
+
+const CAST_ROLE: Record<string, string> = { MAIN: 'Main', SUPPORTING: 'Supporting', BACKGROUND: 'Background' }
+
+/** Cast from AniList, for titles that are not in the 18+ catalogue (no scene details). */
+function AniListCast({ media }: { media: AniListMedia }) {
+  const cast = media.characters?.edges ?? []
+  if (!cast.length) return <EmptyState title="No characters listed yet" />
+  return (
+    <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+      {cast.map(({ role, node }) => (
+        <li key={node.id} className="v2-panel flex items-center gap-3 p-3">
+          <div className="h-20 w-16 shrink-0 overflow-hidden rounded-lg bg-v2-line/10">
+            {node.image.large && <img src={node.image.large} alt="" loading="lazy" className="h-full w-full object-cover" />}
+          </div>
+          <div className="min-w-0">
+            <p className="font-semibold leading-tight">{node.name.full}</p>
+            <p className={`text-xs ${role === 'MAIN' ? 'font-semibold text-v2-gold' : 'text-v2-muted'}`}>{CAST_ROLE[role] ?? 'Cast'}</p>
+          </div>
+        </li>
+      ))}
+    </ul>
   )
 }

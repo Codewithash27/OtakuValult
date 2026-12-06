@@ -1,5 +1,6 @@
 import { apiFetch, apiUrl } from './api'
 import type { FoundMedia } from './imageFinder'
+import { supabase } from './supabase'
 
 export type PornhwaSeries = {
   slug: string
@@ -83,6 +84,8 @@ export type ActBeat = {
   cast?: string[]
   pairs?: string[]
   line: string
+  /** Consent-problem label; the card covers its text until tapped. */
+  warning?: string | null
 }
 
 export async function fetchSeriesActs(slug: string): Promise<{
@@ -140,4 +143,73 @@ export function foundMediaFromPornhwadb(row: PornhwaSeries, shelfItemId?: string
     tags: row.tags.slice(0, 12),
     description: row.description,
   }
+}
+
+export type SeriesCharacter = {
+  id: string
+  name: string
+  role: 'main' | 'supporting' | 'unknown'
+  altNames: string[]
+  image: string | null
+  description: string | null
+  sceneCount: number
+  firstChapter: number | null
+  /** Role in the story when the catalogue says it, e.g. "Park Si-hoo's wife". */
+  relation?: string
+  /** Who they have the most scenes with. */
+  topPartners?: { name: string; count: number }[]
+}
+
+/** The character routes need a login: send the session token. */
+async function withLogin(): Promise<RequestInit> {
+  const { data } = await supabase.auth.getSession()
+  const token = data.session?.access_token
+  return token ? { headers: { Authorization: `Bearer ${token}` } } : {}
+}
+
+/** Cast of a catalogue title, main characters first. */
+export async function getPornhwadbCharacters(slug: string): Promise<SeriesCharacter[]> {
+  const data = await apiFetch<{ items: SeriesCharacter[] }>(`/api/pornhwadb/series/${encodeURIComponent(slug)}/characters`, await withLogin())
+  return data.items ?? []
+}
+
+export type ScenePartner = {
+  id: string
+  name: string
+  image: string | null
+  /** e.g. "Park Si-hoo's wife", "Main character", "A landlady"; empty when unknown. */
+  relation: string
+  /** couple = one is the other's partner; affair = one of them is someone else's partner. */
+  link: 'couple' | 'affair' | null
+}
+
+export type CharacterScene = {
+  start: number
+  end: number | null
+  acts: string[]
+  with: ScenePartner[]
+  note: string | null
+  /** Consent-problem label, e.g. "Non-consent, Blackmail". The page covers these scenes until tapped. */
+  warning: string | null
+}
+
+export type CharacterScenes = {
+  id: string
+  name: string
+  image: string | null
+  relation: string
+  bio: string | null
+  scenes: CharacterScene[]
+  blocked?: boolean
+}
+
+/** Chapters one character has a scene in, oldest first. */
+export async function getCharacterScenes(slug: string, characterId: string): Promise<CharacterScenes> {
+  return apiFetch(`/api/pornhwadb/series/${encodeURIComponent(slug)}/characters/${encodeURIComponent(characterId)}/scenes`, await withLogin())
+}
+
+/** "12", "12.5", "12–13". */
+export function chapterLabel(start: number, end: number | null): string {
+  const n = (x: number) => (Number.isInteger(x) ? String(x) : String(Number(x.toFixed(1))))
+  return end != null ? `Ch ${n(start)}–${n(end)}` : `Ch ${n(start)}`
 }

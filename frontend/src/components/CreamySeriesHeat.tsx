@@ -337,13 +337,21 @@ export function CreamySeriesHeat({ slug, title, tags }: Props) {
                   }`}
                 >
                   <span className="block text-[11px] font-bold">{item.label}</span>
+                  {item.warning && (
+                    <span className="mt-1 inline-block rounded-full bg-amber-400/15 px-2 py-0.5 text-[10px] font-bold text-amber-300 ring-1 ring-amber-400/50">
+                      ⚠ Warning: {item.warning}
+                    </span>
+                  )}
                   <MarkPills marks={item.marks ?? []} line={item.line} />
                   {item.acts.length > 0 && (
                     <span className={`mt-1 block text-xs leading-snug ${on ? 'text-white' : 'text-rose-700 dark:text-rose-200'}`}>
                       {item.acts.join(' · ')}
                     </span>
                   )}
-                  {item.line && (
+                  {item.warning && !on && (
+                    <span className="mt-1 block text-[11px] text-rose-100/70">Tap to show this scene.</span>
+                  )}
+                  {item.line && (!item.warning || on) && (
                     <span className={`mt-1 block text-[11px] line-clamp-6 leading-snug ${on ? 'text-white/90' : 'text-rose-100/90'}`}>
                       {item.line}
                     </span>
@@ -415,16 +423,8 @@ function StoryFaces({ slug }: { slug: string }) {
   )
 }
 
-/** Catalogue match for a vault or AniList manhwa, then the same chapter map. */
-export function VaultManhwaHeat({
-  title,
-  slug,
-  extraTitles = [],
-}: {
-  title: string
-  slug?: string | null
-  extraTitles?: string[]
-}) {
+/** Finds the catalogue series for a vault or AniList manhwa (creamy mode only). */
+export function useCatalogueMatch(title: string, slug?: string | null, extraTitles: string[] = []) {
   const [mode] = useContentMode()
   const names = [title, ...extraTitles].map((name) => name.trim()).filter(Boolean)
   const knownSlug = slug?.trim() || ''
@@ -441,14 +441,34 @@ export function VaultManhwaHeat({
     enabled: mode === 'creamy' && !knownSlug && names.length > 0 && isBackendConfigured(),
     staleTime: 30 * 60 * 1000,
   })
+  const on = mode === 'creamy'
+  return {
+    slug: on ? knownSlug || lookup.data?.slug || null : null,
+    title: lookup.data?.title || title,
+    tags: lookup.data?.tags ?? [],
+    isLoading: on && !knownSlug && lookup.isLoading,
+  }
+}
 
-  if (mode !== 'creamy') return null
-  const resolved = knownSlug || lookup.data?.slug
-  if (!resolved) return null
+/** Catalogue match for a vault or AniList manhwa, then the same chapter map. */
+export function VaultManhwaHeat({
+  title,
+  slug,
+  extraTitles = [],
+  showFaces = true,
+}: {
+  title: string
+  slug?: string | null
+  extraTitles?: string[]
+  /** Off on pages that have a Characters tab. */
+  showFaces?: boolean
+}) {
+  const match = useCatalogueMatch(title, slug, extraTitles)
+  if (!match.slug) return null
   return (
     <>
-      <CreamySeriesHeat slug={resolved} title={lookup.data?.title || title} tags={lookup.data?.tags ?? []} />
-      <StoryFaces slug={resolved} />
+      <CreamySeriesHeat slug={match.slug} title={match.title} tags={match.tags} />
+      {showFaces && <StoryFaces slug={match.slug} />}
     </>
   )
 }

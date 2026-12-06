@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { addPornhwadbToShelf } from '../lib/addPornhwadbItem'
 import { chartCoverUrl } from '../lib/manhwaCharts'
 import { spiceTags, teaseLine } from '../lib/manhwaHeat'
-import { fetchPornhwadbExportImages, getPornhwadbSeries, getPornhwadbSimilar, proxiedPornhwaCover, type PornhwaSeries, type SimilarSeries } from '../lib/pornhwadb'
+import { getPornhwadbSeries, type PornhwaSeries } from '../lib/pornhwadb'
 import { useMediaItems } from '../hooks/useMediaItems'
 import { STATUS_LABELS } from '../types/media'
 import { CreamySeriesHeat } from './CreamySeriesHeat'
@@ -12,8 +12,6 @@ import { ManhwaStills } from './ManhwaStills'
 import { useToast } from './Toast'
 import {
   BackPill,
-  CoverCard,
-  CoverRow,
   DetailHero,
   HeroBadge,
   InfoRow,
@@ -34,27 +32,6 @@ function cleanSynopsis(raw: string | null | undefined): string {
   return raw.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
 }
 
-const seriesHref = (slug: string | null | undefined) => `/community-lists/series/${encodeURIComponent(slug || '')}`
-
-function SimilarRow({ title, items }: { title: string; items: SimilarSeries[] }) {
-  if (!items.length) return null
-  return (
-    <Section title={title}>
-      <CoverRow>
-        {items.map((s) => (
-          <CoverCard
-            key={s.slug}
-            to={seriesHref(s.slug)}
-            image={chartCoverUrl(s.coverImage)}
-            title={s.title}
-            badge={s.averageRating ? `★ ${Number(s.averageRating).toFixed(1)}` : undefined}
-            subtitle={s.tags.slice(0, 2).join(' · ')}
-          />
-        ))}
-      </CoverRow>
-    </Section>
-  )
-}
 
 export function ManhwaSeriesDetail({ slug, backHref }: Props) {
   const navigate = useNavigate()
@@ -68,20 +45,6 @@ export function ManhwaSeriesDetail({ slug, backHref }: Props) {
     queryKey: ['pornhwadb-series', slug],
     queryFn: () => getPornhwadbSeries(slug),
     staleTime: 30 * 60 * 1000,
-  })
-
-  const similar = useQuery({
-    queryKey: ['pornhwadb-similar', slug],
-    queryFn: () => getPornhwadbSimilar(slug, 10),
-    staleTime: 30 * 60 * 1000,
-    enabled: !!series.data,
-  })
-
-  const portraits = useQuery({
-    queryKey: ['pornhwadb-portraits', 'rel', slug],
-    queryFn: () => fetchPornhwadbExportImages(slug),
-    staleTime: 30 * 60 * 1000,
-    enabled: !!series.data,
   })
 
   const shelfItem = useMemo(() => {
@@ -134,7 +97,6 @@ export function ManhwaSeriesDetail({ slug, backHref }: Props) {
   const synopsis = cleanSynopsis(row.description)
   const temptation = teaseLine(row.description, 180)
   const hotTags = spiceTags(row.tags)
-  const characters = (portraits.data?.items ?? []).filter((item) => item.kind === 'character').slice(0, 16)
   const rating = row.averageRating != null ? Number(row.averageRating) : null
   const ratingCount = row.totalRatings ?? 0
   const links = row.externalLinks.filter((l) => l.url)
@@ -241,31 +203,6 @@ export function ManhwaSeriesDetail({ slug, backHref }: Props) {
           <CreamySeriesHeat slug={slug} title={row.title} tags={row.tags} />
           {synopsis && <Synopsis text={synopsis} open={synopsisOpen} onToggle={() => setSynopsisOpen((o) => !o)} />}
           <ManhwaStills series={row} />
-
-          {characters.length > 0 && (
-            <Section title="Faces in this story">
-              <div className="flex gap-3 overflow-x-auto pb-1">
-                {characters.map((person) => (
-                  <figure key={person.id} className="w-[118px] shrink-0">
-                    <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-slate-900 ring-1 ring-rose-400/20">
-                      <img src={proxiedPornhwaCover(person.url)} alt="" className="h-full w-full object-cover" loading="lazy" />
-                    </div>
-                    <figcaption className="mt-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 line-clamp-2">
-                      {person.label}
-                    </figcaption>
-                    {person.caption && (
-                      <p className="text-[10px] leading-snug text-rose-600 dark:text-rose-200 line-clamp-2">{person.caption}</p>
-                    )}
-                  </figure>
-                ))}
-              </div>
-            </Section>
-          )}
-
-          {similar.isLoading && <div className="h-56 rounded-2xl bg-slate-200/50 dark:bg-white/[0.05] animate-pulse" />}
-          <SimilarRow title="Same kink" items={similar.data?.sameKink ?? []} />
-          <SimilarRow title="Similar storyline" items={similar.data?.storyline ?? []} />
-          <SimilarRow title="Shares these tags" items={similar.data?.sharedTags ?? []} />
         </div>
 
         <aside className="space-y-6 lg:sticky lg:top-4">

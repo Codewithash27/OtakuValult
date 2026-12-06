@@ -28,7 +28,7 @@ export default function AdminUsers() {
   const list = useQuery({
     queryKey: ['admin-users'],
     queryFn: fetchAdminUsers,
-    enabled: isSuperAdmin(user?.email),
+    enabled: isSuperAdmin(user),
   })
 
   const toggle = useMutation({
@@ -71,7 +71,7 @@ export default function AdminUsers() {
     return users.filter((u) => u.email.toLowerCase().includes(s) || u.name.toLowerCase().includes(s))
   }, [users, q])
 
-  if (!isSuperAdmin(user?.email)) return <Navigate to="/" replace />
+  if (!isSuperAdmin(user)) return <Navigate to="/" replace />
 
   return (
     <div className="max-w-5xl mx-auto pb-8">
@@ -114,7 +114,7 @@ export default function AdminUsers() {
         <div className="glass rounded-2xl p-4 mb-4 border border-lantern-400/30 space-y-3">
           <p className="text-sm font-semibold text-slate-900 dark:text-white">One-time setup</p>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Open your Supabase project → SQL Editor → paste this → Run. Then refresh this page. Only Lucifer can call it.
+            Open your Supabase project → SQL Editor → paste this → Run. Then sign out and in again. Only admin accounts can call it.
           </p>
           <pre className="text-[11px] max-h-48 overflow-auto rounded-xl bg-black/40 p-3 text-slate-200 whitespace-pre-wrap">
             {ADMIN_SETUP_SQL}

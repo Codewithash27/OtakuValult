@@ -76,6 +76,8 @@ async def web_search_list(
     """Free web image search (DuckDuckGo + SearXNG fallback). Set safe=false in Creamy mode for adult queries."""
     try:
         return await search_web_images(q, safe=safe, start=start)
+    except QueryRejected as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     except (httpx.HTTPError, ValueError):
         raise HTTPException(status_code=502, detail="Web image search is not responding")
 
@@ -156,5 +158,5 @@ async def proxy_image(url: str = Query(..., max_length=2000)) -> Response:
     return Response(
         content=data,
         media_type=content_type,
-        headers={"Cache-Control": "public, max-age=604800, immutable"},
+        headers={"Cache-Control": "private, max-age=86400"},
     )

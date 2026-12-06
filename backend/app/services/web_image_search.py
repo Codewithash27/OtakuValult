@@ -7,6 +7,7 @@ from ddgs import DDGS
 from ddgs.exceptions import DDGSException
 
 from app.services.image_proxy import register_search_image_urls
+from app.services.minor_guard import BLOCK_TEXT, QueryRejected, tag_is_blocked
 
 # Public SearXNG instances (no API key). Used if DDGS returns nothing.
 SEARX_INSTANCES = (
@@ -97,6 +98,9 @@ def _map_hits(
         if thumb.startswith("http://"):
             thumb = "https://" + thumb[7:]
         if not link.startswith("https://"):
+            continue
+        # Adult characters only: drop hits whose title or address names a minor.
+        if BLOCK_TEXT.search(" ".join(str(hit.get(k) or "") for k in ("title", "url")) + " " + link):
             continue
         register.extend([link, thumb])
         items.append(
@@ -191,6 +195,8 @@ async def search_web_images(query: str, *, safe: bool, start: int = 1) -> dict[s
     q = query.strip()
     if len(q) < 2:
         return {"configured": True, "provider": None, "query": q, "page": 1, "total": 0, "items": []}
+    if BLOCK_TEXT.search(q) or any(tag_is_blocked(w) for w in re.findall(r"[a-z0-9_]+", q.lower())):
+        raise QueryRejected("That search is not available")
 
     primary = await _search_ddgs(q, safe=safe, start=start)
     if primary and primary.get("items"):

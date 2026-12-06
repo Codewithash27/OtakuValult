@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { MediaItem, anilistId } from '../types/media'
-import { MODE_KEY, OVERRIDES_KEY, PREFS_CHANGED_EVENT as CHANGE_EVENT, schedulePrefsPush } from '../lib/prefsSync'
+import { ADULT_OK_KEY, MODE_KEY, OVERRIDES_KEY, PREFS_CHANGED_EVENT as CHANGE_EVENT, schedulePrefsPush } from '../lib/prefsSync'
+import { supabase } from '../lib/supabase'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { MediaMeta, useAniListMeta } from '../lib/anilistMeta'
 import { fetchCatalogueTags } from '../lib/pornhwadb'
@@ -18,8 +19,21 @@ function readOverrides(): Record<string, boolean> {
   }
 }
 
+/** Fired when someone tries to open 18+ mode before confirming their age; AgeGate listens. */
+export const AGE_GATE_EVENT = 'vault:age-gate'
+
+export const isAdultConfirmed = () => !!localStorage.getItem(ADULT_OK_KEY)
+
+/** Saves "I am 18 or older" on the account (and on this device). */
+export async function confirmAdult() {
+  const { data, error } = await supabase.auth.updateUser({ data: { adult_confirmed_at: new Date().toISOString() } })
+  if (error || !data.user) throw new Error(error?.message || 'Could not save your answer')
+  localStorage.setItem(ADULT_OK_KEY, data.user.id)
+}
+
+/** Clean is the default. Creamy (18+) only after the user confirmed their age. */
 function readMode(): ContentMode {
-  return localStorage.getItem(MODE_KEY) === 'clean' ? 'clean' : 'creamy'
+  return localStorage.getItem(MODE_KEY) === 'creamy' && isAdultConfirmed() ? 'creamy' : 'clean'
 }
 
 function useStored<T>(read: () => T): T {
@@ -54,6 +68,10 @@ export function useContentMode() {
   const mode = useStored(readMode)
   const setMode = useCallback((m: ContentMode, opts?: { instant?: boolean }) => {
     if (m === readMode()) return
+    if (m === 'creamy' && !isAdultConfirmed()) {
+      window.dispatchEvent(new Event(AGE_GATE_EVENT))
+      return
+    }
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     if (opts?.instant || reduced) return applyContentMode(m)
     window.dispatchEvent(new CustomEvent<ContentMode>(MODE_CURTAIN_EVENT, { detail: m }))

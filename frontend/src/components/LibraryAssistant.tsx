@@ -6,6 +6,7 @@ import { AnimeMascot } from './AnimeMascot'
 import { useContentMode, useIsAdult } from '../hooks/useAdultFilter'
 import { MediaItem, MediaType, STATUS_LABELS, detailHref, type Status } from '../types/media'
 import { apiUrl } from '../lib/api'
+import { supabase } from '../lib/supabase'
 import { useAddItem } from '../hooks/useMediaMutations'
 import { setAdultOverrides } from '../hooks/useAdultFilter'
 
@@ -346,11 +347,17 @@ export function LibraryAssistant() {
       }))
 
       try {
+        const { data: auth } = await supabase.auth.getSession()
+        const token = auth.session?.access_token
         const res = await fetch(apiUrl('/api/chat'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
           body: JSON.stringify({
-            messages: messages.map((m) => ({ role: m.role, content: m.content })),
+            // The server takes the last 40 user/assistant turns only.
+            messages: messages
+              .filter((m) => m.role === 'user' || m.role === 'assistant')
+              .slice(-30)
+              .map((m) => ({ role: m.role, content: m.content.slice(0, 8000) })),
             shelfItems: shelfPayload,
             contentMode: currentMode,
           }),

@@ -17,7 +17,7 @@ export const THEMES: Theme[] = [
   { id: 'triangle', label: 'Love triangle', tags: ['Love Triangle'] },
   { id: 'agegap', label: 'Age gap', tags: ['Age Gap'] },
   { id: 'office', label: 'Office', tags: ['Office', 'Office Lady', 'Workplace'] },
-  { id: 'campus', label: 'College / campus', tags: ['College', 'School Life', 'Teacher'] },
+  { id: 'campus', label: 'College', tags: ['College'] },
   { id: 'family', label: 'Step-family', tags: ['Incest', 'Inseki', 'Step-family'] },
   { id: 'cohab', label: 'Living together', tags: ['Cohabitation'] },
   { id: 'blackmail', label: 'Blackmail', tags: ['Blackmail', 'Mind Control', 'Corruption'] },

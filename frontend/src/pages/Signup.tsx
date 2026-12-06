@@ -11,6 +11,7 @@ export default function Signup() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
+  const [isAdult, setIsAdult] = useState(false)
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [confirmationRequired, setConfirmationRequired] = useState(false)
@@ -38,12 +39,18 @@ export default function Signup() {
       return
     }
 
+    if (!isAdult) {
+      setError('You must be 18 or older to create an account')
+      return
+    }
+
     setIsLoading(true)
 
     try {
       const { data, error: signUpError } = await supabase.auth.signUp({
         email,
         password,
+        options: { data: { adult_confirmed_at: new Date().toISOString() } },
       })
 
       if (signUpError) {
@@ -134,6 +141,17 @@ export default function Signup() {
               placeholder="••••••"
             />
           </div>
+
+          <label className="flex items-start gap-3 text-sm text-slate-600 dark:text-slate-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={isAdult}
+              onChange={(e) => setIsAdult(e.target.checked)}
+              required
+              className="mt-0.5 h-4 w-4 shrink-0 accent-lantern-500"
+            />
+            <span>I am 18 or older. This shelf can show adult content with fictional adult characters.</span>
+          </label>
 
           <button
             type="submit"

@@ -122,7 +122,7 @@ def _status_hint() -> str:
 
 
 @lru_cache(maxsize=1)
-def _catalogue() -> dict[str, Any] | None:
+def _raw_catalogue() -> dict[str, Any] | None:
     path = _data_path()
     if not path.is_file():
         return None
@@ -130,8 +130,32 @@ def _catalogue() -> dict[str, Any] | None:
         return json.load(file)
 
 
+@lru_cache(maxsize=1)
+def _catalogue() -> dict[str, Any] | None:
+    """The export without school / minor titles. Every search, chart and detail page reads this."""
+    raw = _raw_catalogue()
+    if not raw:
+        return None
+    return {**raw, "pornhwa": [s for s in raw.get("pornhwa") or [] if not _kept_out(s)]}
+
+
+@lru_cache(maxsize=1)
+def _blocked_slugs() -> frozenset[str]:
+    raw = _raw_catalogue() or {}
+    return frozenset(str(s.get("slug") or "").lower() for s in raw.get("pornhwa") or [] if _kept_out(s))
+
+
+def slug_allowed(slug: str | None, title: str | None = None) -> bool:
+    """False for titles kept out of the app (school / minor), also when only the slug or title is known."""
+    if slug and slug.lower() in _blocked_slugs():
+        return False
+    return not (title and _MINOR_TEXT.search(title))
+
+
 def clear_cache() -> None:
+    _raw_catalogue.cache_clear()
     _catalogue.cache_clear()
+    _blocked_slugs.cache_clear()
     _catalog_mean_rating.cache_clear()
     _canonical_top_rated_slugs.cache_clear()
 

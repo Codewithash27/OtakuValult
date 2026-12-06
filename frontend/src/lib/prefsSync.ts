@@ -1,6 +1,8 @@
 import { supabase } from './supabase'
 
 export const MODE_KEY = 'content-mode'
+/** Holds the user id once that user has confirmed they are 18 or older. */
+export const ADULT_OK_KEY = 'adult-confirmed'
 export const OVERRIDES_KEY = 'adult-overrides'
 export const WATCH_LINK_PREFIX = 'watch-link:'
 /** Per-title edited "Where to read/watch" button list, stored as JSON. */
@@ -31,7 +33,7 @@ function collectLocal(): VaultPrefs {
     /* ignore corrupt value */
   }
   return {
-    contentMode: localStorage.getItem(MODE_KEY) === 'clean' ? 'clean' : 'creamy',
+    contentMode: localStorage.getItem(MODE_KEY) === 'creamy' ? 'creamy' : 'clean',
     adultOverrides,
     watchLinks,
     linkLists,
@@ -78,6 +80,7 @@ export function initPrefsSync() {
     if (event === 'SIGNED_OUT') {
       signedIn = false
       clearLocal()
+      localStorage.removeItem(ADULT_OK_KEY)
       localStorage.removeItem(SYNCED_KEY)
       window.dispatchEvent(new Event(PREFS_CHANGED_EVENT))
       return
@@ -85,6 +88,10 @@ export function initPrefsSync() {
     if (!session?.user || (event !== 'INITIAL_SESSION' && event !== 'SIGNED_IN')) return
     signedIn = true
     const uid = session.user.id
+    // 18+ confirmation lives on the account, so it follows the user to every device.
+    if (session.user.user_metadata?.adult_confirmed_at) localStorage.setItem(ADULT_OK_KEY, uid)
+    else localStorage.removeItem(ADULT_OK_KEY)
+    window.dispatchEvent(new Event(PREFS_CHANGED_EVENT))
     const remote = session.user.user_metadata?.vault_prefs as VaultPrefs | undefined
     const firstSyncHere = localStorage.getItem(SYNCED_KEY) !== uid
 

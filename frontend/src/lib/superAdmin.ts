@@ -1,5 +1,6 @@
-export function isSuperAdmin(email?: string | null) {
-  const allow =
-    (import.meta.env.VITE_SUPER_ADMIN_EMAIL as string | undefined)?.trim().toLowerCase() || 'lucifer@gmail.com'
-  return (email || '').trim().toLowerCase() === allow
+import type { User } from '@supabase/supabase-js'
+
+/** Admin = app_metadata.role "admin". Users cannot set app_metadata; the server checks it too. */
+export function isSuperAdmin(user?: Pick<User, 'app_metadata'> | null) {
+  return user?.app_metadata?.role === 'admin'
 }

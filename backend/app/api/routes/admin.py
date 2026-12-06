@@ -3,19 +3,15 @@ from datetime import datetime, timezone
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, Depends, Header, HTTPException
-from jose import JWTError, jwt
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from app.core.auth import require_admin
 from app.core.config import settings
 
 router = APIRouter()
 
 BAN_DURATION = "876000h"
-
-
-def _admin_emails() -> set[str]:
-    return {e.strip().lower() for e in settings.super_admin_email.split(",") if e.strip()}
 
 
 def _auth_headers() -> dict[str, str]:
@@ -27,43 +23,6 @@ def _auth_headers() -> dict[str, str]:
 
 def _auth_base() -> str:
     return settings.supabase_url.rstrip("/") + "/auth/v1/admin"
-
-
-def require_super_admin(authorization: str | None = Header(default=None)) -> dict[str, Any]:
-    if not authorization or not authorization.lower().startswith("bearer "):
-        raise HTTPException(401, "Sign in required")
-    token = authorization.split(" ", 1)[1].strip()
-    if not token:
-        raise HTTPException(401, "Sign in required")
-    payload: dict[str, Any] = {}
-    secret = (settings.supabase_jwt_secret or "").strip()
-    if secret:
-        try:
-            payload = jwt.decode(token, secret, algorithms=["HS256"], options={"verify_aud": False})
-        except JWTError:
-            payload = {}
-    if not payload.get("email"):
-        url = settings.supabase_url.rstrip("/") + "/auth/v1/user"
-        key = (settings.supabase_service_role_key or settings.supabase_key or "").strip()
-        if not key:
-            raise HTTPException(503, "Admin API is not configured")
-        try:
-            res = httpx.get(
-                url,
-                headers={"apikey": key, "Authorization": f"Bearer {token}"},
-                timeout=15,
-            )
-        except httpx.HTTPError:
-            raise HTTPException(401, "Session expired — sign in again")
-        if res.status_code >= 400:
-            raise HTTPException(401, "Session expired — sign in again")
-        payload = res.json()
-    email = str(payload.get("email") or "").strip().lower()
-    if email not in _admin_emails():
-        raise HTTPException(403, "Super admin only")
-    if not payload.get("sub"):
-        payload["sub"] = payload.get("id")
-    return payload
 
 
 def _is_banned(user: dict[str, Any]) -> bool:
@@ -110,7 +69,7 @@ class PasswordBody(BaseModel):
 
 
 @router.get("/admin/users")
-async def list_users(_: dict = Depends(require_super_admin)):
+async def list_users(_: dict = Depends(require_admin)):
     users: list[dict[str, Any]] = []
     page = 1
     async with httpx.AsyncClient(timeout=20) as client:
@@ -131,7 +90,7 @@ async def list_users(_: dict = Depends(require_super_admin)):
 
 
 @router.patch("/admin/users/{user_id}")
-async def set_active(user_id: str, body: ActiveBody, admin: dict = Depends(require_super_admin)):
+async def set_active(user_id: str, body: ActiveBody, admin: dict = Depends(require_admin)):
     if user_id == admin.get("sub"):
         raise HTTPException(400, "You cannot deactivate your own admin account")
     payload = {"ban_duration": "none" if body.active else BAN_DURATION}
@@ -143,7 +102,7 @@ async def set_active(user_id: str, body: ActiveBody, admin: dict = Depends(requi
 
 
 @router.post("/admin/users/{user_id}/password")
-async def set_password(user_id: str, body: PasswordBody, _: dict = Depends(require_super_admin)):
+async def set_password(user_id: str, body: PasswordBody, _: dict = Depends(require_admin)):
     temporary = body.password or secrets.token_urlsafe(10)
     async with httpx.AsyncClient(timeout=20) as client:
         res = await client.put(
@@ -154,3 +113,33 @@ async def set_password(user_id: str, body: PasswordBody, _: dict = Depends(requi
     if res.status_code >= 400:
         raise HTTPException(res.status_code, res.text[:200] or "Could not set password")
     return {"ok": True, "temporaryPassword": temporary}
+
+
+@router.post("/admin/users/{user_id}/login-link")
+async def login_link(user_id: str, admin: dict = Depends(require_admin)):
+    """One-time sign-in code for "Login as". The user's password is never touched."""
+    if user_id == admin.get("sub"):
+        raise HTTPException(400, "You are already this user")
+    async with httpx.AsyncClient(timeout=20) as client:
+        found = await client.get(f"{_auth_base()}/users/{user_id}", headers=_auth_headers())
+        if found.status_code >= 400:
+            raise HTTPException(404, "User not found")
+        target = found.json()
+        if _is_banned(target):
+            raise HTTPException(400, "Activate this user before logging in as them")
+        email = target.get("email")
+        if not email:
+            raise HTTPException(400, "This user has no email")
+        res = await client.post(
+            f"{_auth_base()}/generate_link",
+            headers=_auth_headers(),
+            json={"type": "magiclink", "email": email},
+        )
+    if res.status_code >= 400:
+        raise HTTPException(502, "Could not create a sign-in link")
+    body = res.json()
+    props = body.get("properties") if isinstance(body.get("properties"), dict) else body
+    token_hash = props.get("hashed_token")
+    if not token_hash:
+        raise HTTPException(502, "Could not create a sign-in link")
+    return {"email": email, "tokenHash": token_hash}

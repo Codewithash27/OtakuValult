@@ -7,6 +7,7 @@ import { LibraryAssistant } from './LibraryAssistant'
 import { InstallAppButton } from './InstallAppButton'
 import { useContentMode } from '../hooks/useAdultFilter'
 import { ModeEffects, triggerPanic } from './ModeEffects'
+import { AgeGate } from './AgeGate'
 import { isSuperAdmin } from '../lib/superAdmin'
 import { readAdminHome } from '../lib/adminSession'
 import { returnToAdmin } from '../lib/adminApi'
@@ -76,7 +77,7 @@ function SidebarMenu({ onNavigate }: { onNavigate?: () => void }) {
     (item) =>
       (!item.creamyOnly || contentMode === 'creamy') &&
       (!item.cleanOnly || contentMode === 'clean') &&
-      (!item.adminOnly || isSuperAdmin(user?.email))
+      (!item.adminOnly || isSuperAdmin(user))
   )
 
   return (
@@ -349,6 +350,7 @@ export function AppShell() {
 
       <LibraryAssistant />
       <ModeEffects />
+      <AgeGate />
     </div>
   )
 }

@@ -14,6 +14,7 @@ from typing import Any, Optional
 import httpx
 
 from app.services.cache import Cache
+from app.services.minor_guard import BLOCK_TEXT, BLOCKED_TAGS, QueryRejected, tag_is_blocked  # noqa: F401
 from app.services.image_proxy import HEADERS, is_allowed_image_url, register_search_image_urls
 from app.services.web_image_search import search_web_images
 
@@ -21,58 +22,6 @@ PAGE_SIZE = 30
 IMAGE_EXT = re.compile(r"\.(jpe?g|png|gif|webp)$", re.IGNORECASE)
 _WORD = re.compile(r"[a-z0-9]{2,}")
 _STOP = frozenset({"the", "and", "for", "with", "from", "that", "this", "into"})
-
-# Exact tags that mark a minor. young_adult is intentionally not in this set.
-BLOCKED_TAGS = frozenset(
-    {
-        "loli",
-        "lolicon",
-        "lolita",
-        "shota",
-        "shotacon",
-        "child",
-        "children",
-        "kid",
-        "kids",
-        "toddler",
-        "toddlercon",
-        "baby",
-        "infant",
-        "kindergarten",
-        "kindergartener",
-        "elementary_school",
-        "elementary_school_student",
-        "middle_school",
-        "middle_school_student",
-        "high_school_student",
-        "aged_down",
-        "underage",
-        "underaged",
-        "preteen",
-        "jailbait",
-        "minor",
-        "young",
-        "young_girl",
-        "young_boy",
-        "young_male",
-        "young_female",
-        "teen",
-        "teenage",
-        "teenager",
-        "child_on_child",
-        "oppai_loli",
-        "cub",
-        "naruto",
-        "naruto_uzumaki",
-        "uzumaki_naruto",
-        "boruto",
-        "boruto_uzumaki",
-        "uzumaki_boruto",
-        "himawari",
-        "himawari_uzumaki",
-        "uzumaki_himawari",
-    }
-)
 
 # Always sent upstream, then applied again on each post in case a board ignores it.
 EXCLUSIONS = (
@@ -86,18 +35,6 @@ BOARDS = (
 )
 
 _cache = Cache(ttl=10 * 60, max_size=200)
-
-
-class QueryRejected(ValueError):
-    pass
-
-
-def tag_is_blocked(tag: str) -> bool:
-    if tag in BLOCKED_TAGS:
-        return True
-    if tag.startswith(("loli", "shota", "lolicon", "shotacon", "underage")):
-        return True
-    return any(name in tag for name in ("naruto", "boruto", "himawari"))
 
 
 def search_words(raw: str) -> list[str]:
@@ -298,12 +235,6 @@ async def _fetch_board(client: httpx.AsyncClient, api: str, tags: str, page: int
         return None
 
 
-_BLOCK_TEXT = re.compile(
-    r"loli|shota|naruto|boruto|himawari|underage|toddler|preteen|jailbait",
-    re.IGNORECASE,
-)
-
-
 def _register_posts(posts: list[dict]) -> None:
     register_search_image_urls([url for post in posts for url in (post["file_url"], post["thumb_url"])])
 
@@ -341,7 +272,7 @@ def _web_posts(payload: dict, words: list[str], *, panels_only: bool) -> list[di
         file_url = str(item.get("file_url") or "")
         thumb_url = str(item.get("thumb_url") or file_url)
         blob = f"{title} {page_url}"
-        if not file_url.startswith("https://") or _BLOCK_TEXT.search(blob):
+        if not file_url.startswith("https://") or BLOCK_TEXT.search(blob):
             continue
         if words and not _mentions_title(blob, words):
             continue

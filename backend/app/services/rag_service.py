@@ -15,6 +15,7 @@ import httpx
 import numpy as np
 
 from app.core.config import settings
+from app.services import pornhwadb as phdb
 
 logger = logging.getLogger(__name__)
 
@@ -209,6 +210,9 @@ class RAGService:
             # Content filter: In 'clean' mode, do not retrieve adult titles
             if content_mode == "clean" and meta.get("isAdult"):
                 continue
+            # Adult characters only: school / minor titles never reach the assistant.
+            if not phdb.slug_allowed(meta.get("slug"), meta.get("title")):
+                continue
 
             score = float(scores[idx])
             results.append({**meta, "similarity": round(score, 4)})
@@ -337,7 +341,11 @@ class RAGService:
     def _catalogue_lookup(self, query: str, shelf_items: list[dict[str, Any]], content_mode: str) -> list[dict[str, Any]]:
         if content_mode == "clean" or not self._ensure_index_loaded() or not self._metadata:
             return []
-        scored = [(title_similarity(query, m.get("title") or ""), m) for m in self._metadata]
+        scored = [
+            (title_similarity(query, m.get("title") or ""), m)
+            for m in self._metadata
+            if phdb.slug_allowed(m.get("slug"), m.get("title"))
+        ]
         scored = [x for x in scored if x[0] >= 0.85]
         scored.sort(key=lambda x: x[0], reverse=True)
         return [self.catalogue_card(m, shelf_items) for _, m in scored[:2]]

@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import { apiUrl } from './api'
 import { saveAdminHome, readAdminHome, clearAdminHome } from './adminSession'
 
 export type AdminUser = {
@@ -46,32 +47,37 @@ export async function loginAsUser(id: string) {
   const { data: home } = await supabase.auth.getSession()
   if (!home.session) throw new Error('Sign in required')
 
-  const { data, error } = await supabase.rpc('admin_prepare_impersonation', { p_id: id })
-  if (error) throw new Error(rpcMessage(error))
-  const row = Array.isArray(data) ? data[0] : data
-  const email = String(row?.email || '')
-  const temp_password = String(row?.temp_password || '')
-  if (!email || !temp_password) throw new Error('Could not start login-as')
+  // The API makes a one-time sign-in code. The user's password is never changed.
+  let res: Response
+  try {
+    res = await fetch(apiUrl(`/api/admin/users/${encodeURIComponent(id)}/login-link`), {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${home.session.access_token}` },
+    })
+  } catch {
+    throw new Error('Could not reach the server')
+  }
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body?.detail || 'Could not start login-as')
+  const email = String(body?.email || '')
+  const tokenHash = String(body?.tokenHash || '')
+  if (!email || !tokenHash) throw new Error('Could not start login-as')
 
   saveAdminHome(home.session, email)
-
-  const signed = await supabase.auth.signInWithPassword({ email, password: temp_password })
+  const signed = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'magiclink' })
   if (signed.error) {
-    await supabase.rpc('admin_abort_impersonation', { p_id: id })
     clearAdminHome()
+    await supabase.auth.setSession({
+      access_token: home.session.access_token,
+      refresh_token: home.session.refresh_token,
+    })
     throw new Error(signed.error.message)
-  }
-
-  const finished = await supabase.rpc('admin_finish_impersonation')
-  if (finished.error) {
-    await supabase.rpc('admin_abort_impersonation', { p_id: id })
-    throw new Error(rpcMessage(finished.error))
   }
 }
 
 export async function returnToAdmin() {
   const home = readAdminHome()
-  if (!home) throw new Error('Admin session expired — sign in as Lucifer again')
+  if (!home) throw new Error('Admin session expired — sign in as admin again')
   const { error } = await supabase.auth.setSession({
     access_token: home.access_token,
     refresh_token: home.refresh_token,

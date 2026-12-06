@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from app.core.auth import require_user
 from app.services.rag_service import rag_service
 
 logger = logging.getLogger(__name__)
@@ -16,13 +17,14 @@ router = APIRouter()
 
 
 class ChatMessagePayload(BaseModel):
-    role: str
-    content: str
+    # Only chat turns; a client cannot send its own "system" instructions.
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=8000)
 
 
 class ChatRequest(BaseModel):
-    messages: list[ChatMessagePayload]
-    shelfItems: list[dict[str, Any]] = Field(default_factory=list)
+    messages: list[ChatMessagePayload] = Field(max_length=40)
+    shelfItems: list[dict[str, Any]] = Field(default_factory=list, max_length=5000)
     contentMode: str = Field(default="creamy")
 
 
@@ -57,7 +59,7 @@ async def chat_status() -> dict[str, Any]:
 
 
 @router.post("/chat", response_model=ChatResponse)
-async def chat_rag(payload: ChatRequest) -> ChatResponse:
+async def chat_rag(payload: ChatRequest, _user: dict = Depends(require_user)) -> ChatResponse:
     if not rag_service.is_configured():
         raise HTTPException(
             status_code=503,
@@ -80,4 +82,4 @@ async def chat_rag(payload: ChatRequest) -> ChatResponse:
         )
     except Exception as exc:
         logger.exception("Error during RAG chat completion: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise HTTPException(status_code=500, detail="The assistant hit a problem. Try again.")
